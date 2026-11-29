@@ -1,0 +1,288 @@
+/*
+ * Liquid glass — Planetracker's material.
+ *
+ * From glassy-dashboard: a bright rim, light catching the top-left edge and
+ * shade on the bottom-right (inset), a soft gloss sweep across the face,
+ * and frost (blur + saturation) over whatever is behind. Retuned dark so
+ * white type stays readable over bright satellite imagery.
+ *
+ * Rules kept from the app: one accent colour for actions, no coloured
+ * gradients or glows (the gloss is white light on the glass, not colour),
+ * glass only on things that float over the globe.
+ */
+
+:root {
+  --lg-frost: 22px;
+  --lg-saturate: 1.55;
+  --lg-card: rgb(10 17 31 / 0.6);
+  --lg-bar: rgb(12 20 36 / 0.58);
+  --lg-chip: rgb(12 20 36 / 0.66);
+  --lg-rim: rgb(255 255 255 / 0.15);
+  --lg-edge-light: rgb(255 255 255 / 0.3);
+  --lg-edge-shade: rgb(0 0 0 / 0.42);
+  --lg-gloss: rgb(255 255 255 / 0.12);
+  --lg-gloss-soft: rgb(255 255 255 / 0.045);
+  --lg-inner: rgb(255 255 255 / 0.07);
+  --lg-raised: rgb(255 255 255 / 0.12);
+  --lg-pick: #f3f6fb;
+  --lg-pick-ink: #07111d;
+  --lg-shadow: 0 1px 3px rgb(0 0 0 / 0.3), 0 22px 60px rgb(0 0 0 / 0.42);
+}
+
+/* ------------------------------------------------------------------ */
+/* The material                                                        */
+/* ------------------------------------------------------------------ */
+
+.glass {
+  border: 1px solid var(--lg-rim);
+  border-radius: var(--r-card, 24px);
+  background:
+    linear-gradient(150deg, var(--lg-gloss), transparent 30% 74%, var(--lg-gloss-soft)),
+    var(--lg-card);
+  box-shadow:
+    inset 1px 1px 1px var(--lg-edge-light),
+    inset -1px -1px 1px var(--lg-edge-shade),
+    inset 0 0 8px var(--lg-gloss-soft),
+    var(--lg-shadow);
+  -webkit-backdrop-filter: blur(var(--lg-frost)) saturate(var(--lg-saturate));
+  backdrop-filter: blur(var(--lg-frost)) saturate(var(--lg-saturate));
+}
+.glass-bar {
+  border-radius: 999px;
+  background:
+    linear-gradient(165deg, var(--lg-gloss), transparent 32% 73%, var(--lg-gloss-soft)),
+    var(--lg-bar);
+  box-shadow:
+    inset 1px 1px 1px var(--lg-edge-light),
+    inset -1px -1px 1px var(--lg-edge-shade),
+    inset 0 -2px 5px var(--lg-gloss-soft),
+    0 7px 20px rgb(0 0 0 / 0.32);
+  -webkit-backdrop-filter: blur(16px) saturate(1.45);
+  backdrop-filter: blur(16px) saturate(1.45);
+}
+.glass-chip {
+  border-radius: 999px;
+  background:
+    linear-gradient(160deg, var(--lg-gloss), transparent 55%),
+    var(--lg-chip);
+  box-shadow:
+    inset 1px 1px 1px var(--lg-edge-light),
+    inset -1px -1px 1px var(--lg-edge-shade),
+    0 10px 28px rgb(0 0 0 / 0.38);
+}
+
+/* A recessed well inside glass (fields, stat strips, icon buttons). */
+.glass-inner {
+  background: var(--lg-inner);
+  border: 1px solid rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 1px 0 var(--lg-gloss-soft);
+}
+
+/* ------------------------------------------------------------------ */
+/* Top bar                                                             */
+/* ------------------------------------------------------------------ */
+
+.lg-top {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  padding: 16px var(--gutter, 48px) 0;
+  pointer-events: none;
+}
+.lg-top-bar {
+  pointer-events: auto;
+  max-width: 1280px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 400px) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 6px 8px 6px 10px;
+}
+.lg-brand { display: flex; align-items: center; gap: 10px; min-width: 0; text-decoration: none; }
+.lg-logo {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--lg-pick);
+  color: var(--lg-pick-ink);
+  box-shadow: inset 0 0 0 1px var(--lg-gloss), 0 2px 7px rgb(0 0 0 / 0.3);
+}
+.lg-logo svg { width: 19px; height: 19px; transform: rotate(45deg); }
+.lg-brand strong { display: block; font-size: 12px; font-weight: 800; letter-spacing: 0.17em; line-height: 1.1; }
+.lg-brand small { display: block; margin-top: 3px; font-size: 11px; font-weight: 600; color: var(--faint); }
+.lg-top-end { display: flex; justify-content: flex-end; }
+.lg-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.lg-status i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--live, #4ade80);
+  animation: lg-beat 2.4s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+}
+@keyframes lg-beat { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+/* The ask pill. */
+.lg-ask {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 4px 6px 4px 6px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  background: var(--lg-inner);
+  box-shadow: inset 0 1px 0 var(--lg-gloss-soft);
+  text-decoration: none;
+  transition: background-color 0.25s;
+}
+.lg-ask:hover { background: var(--lg-raised); }
+.lg-ask:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.lg-ask-mark {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--accent);
+  background: rgb(34 211 238 / 0.14);
+}
+.lg-ask-mark svg { width: 16px; height: 16px; }
+.lg-ask-prompt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 700;
+  animation: lg-type 0.7s steps(26, end) both;
+}
+@keyframes lg-type { from { clip-path: inset(0 100% 0 0); } }
+.lg-ask-go {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--lg-pick);
+  color: var(--lg-pick-ink);
+}
+.lg-ask-go svg { width: 16px; height: 16px; }
+
+/* ------------------------------------------------------------------ */
+/* Dock (sliding indicator)                                            */
+/* ------------------------------------------------------------------ */
+
+.lg-dock {
+  position: fixed;
+  z-index: 9;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  transition: opacity 0.5s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.lg-dock[data-visible="false"] { opacity: 0; pointer-events: none; }
+.lg-dock a {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--dim);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.3s;
+}
+.lg-dock a svg { width: 16px; height: 16px; stroke-width: 1.9; flex: none; }
+.lg-dock a:hover { color: var(--text); }
+.lg-dock a[aria-current="step"] { color: var(--lg-pick-ink); }
+.lg-dock a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lg-dock-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 999px;
+  background: var(--lg-pick);
+  box-shadow: inset 0 1px 0 #fff, 0 2px 7px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+  opacity: 0;
+}
+.lg-dock-indicator[data-ready="true"] {
+  opacity: 1;
+  transition: transform 0.36s cubic-bezier(0.24, 0.89, 0.26, 1), width 0.36s cubic-bezier(0.24, 0.89, 0.26, 1),
+    height 0.36s cubic-bezier(0.24, 0.89, 0.26, 1), opacity 0.2s;
+}
+.lg-dock-short { display: none; }
+
+/* Vertical: the right edge on desktop. */
+.lg-dock-v {
+  right: 24px;
+  top: 50%;
+  flex-direction: column;
+  border-radius: 26px;
+  transform: translate3d(0, -50%, 0);
+}
+.lg-dock-v[data-visible="false"] { transform: translate3d(12px, -50%, 0); }
+
+/* Horizontal: pinned to the bottom on phones. */
+.lg-dock-h {
+  left: 12px;
+  right: 12px;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  justify-content: space-between;
+}
+.lg-dock-h[data-visible="false"] { transform: translate3d(0, 12px, 0); }
+.lg-dock-h a {
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 1.2;
+}
+.lg-dock-h a svg { width: 16px; height: 16px; }
+.lg-dock-h .lg-dock-text { display: none; }
+.lg-dock-h .lg-dock-short { display: inline; }
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .glass, .glass-bar, .glass-chip {
+    background: rgb(10 17 31 / 0.96);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  .glass, .glass-bar, .glass-chip { border: 1px solid CanvasText; }
+  .lg-dock a[aria-current="step"] { outline: 2px solid Highlight; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lg-ask-prompt, .lg-status i { animation: none; }
+  .lg-dock, .lg-dock-indicator[data-ready="true"] { transition: none; }
+}

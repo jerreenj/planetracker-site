@@ -10,8 +10,23 @@
  * Aircraft here are SIMULATED (great-circle flights between real airports),
  * so the page works anywhere without a backend; the footer says so.
  */
-(function () {
+export function startStory(hooks) {
   'use strict';
+
+  // Everything the story starts is tracked so destroy() can undo it.
+  var offs = [];
+  var timers = [];
+  var stopped = false;
+  var rafId = 0;
+  function listen(target, type, fn, opts) {
+    target.addEventListener(type, fn, opts);
+    offs.push(function () { target.removeEventListener(type, fn, opts); });
+  }
+  function every(fn, ms) {
+    var id = setInterval(fn, ms);
+    timers.push(id);
+    return id;
+  }
 
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var D2R = Math.PI / 180;
@@ -432,7 +447,7 @@
           el.classList.add('on');
           advance(performance.now());
           globe.send({ t: 'ac', full: true, list: tuples() });
-          setInterval(function () {
+          every(function () {
             if (document.hidden) return;
             advance(performance.now());
             globe.send({ t: 'ac', full: true, list: tuples() });
@@ -777,7 +792,7 @@
   var my = 0;
   var smx = 0;
   var smy = 0;
-  window.addEventListener(
+  listen(window, 
     'pointermove',
     function (e) {
       mx = (e.clientX / window.innerWidth) * 2 - 1;
@@ -849,34 +864,18 @@
     }
   }
 
-  // Rail (desktop) and progress line (phones).
-  var rail = document.querySelector('.rail');
-  var railLinks = Array.prototype.slice.call(rail.querySelectorAll('a'));
-  var bar = document.querySelector('.progress i');
-  var railOn = null;
-  var railName = null;
+  // Where you are, reported to the page (the top bar's ask pill and the dock).
+  var navVisible = null;
+  var navName = null;
   function navFx(pos, y) {
-    var on = pos > 0.55 && y + VH * 0.85 < M.foot;
-    if (on !== railOn) {
-      railOn = on;
-      rail.classList.toggle('on', on);
-    }
-    var name = 'route';
+    var vis = pos > 0.55 && y + VH * 0.85 < M.foot;
+    var name = 'hero';
     if (y >= M.plans - VH * 0.4) name = 'plans';
     else for (var i = 1; i < HOLDS.length; i++) if (pos >= HOLDS[i].a - ENTER * 0.5) name = HOLDS[i].name;
-    if (name !== railName) {
-      railName = name;
-      railLinks.forEach(function (l) {
-        var hit = l.dataset.go === name;
-        l.classList.toggle('on', hit);
-        if (hit) l.setAttribute('aria-current', 'step');
-        else l.removeAttribute('aria-current');
-      });
-    }
-    var tf = 'scaleX(' + clamp(y / M.max, 0, 1).toFixed(4) + ')';
-    if (bar._tf !== tf) {
-      bar.style.transform = tf;
-      bar._tf = tf;
+    if (vis !== navVisible || name !== navName) {
+      navVisible = vis;
+      navName = name;
+      if (hooks && hooks.onNav) hooks.onNav({ scene: name, visible: vis });
     }
   }
 
@@ -938,7 +937,7 @@
     return null;
   }
 
-  document.addEventListener('click', function (e) {
+  listen(document, 'click', function (e) {
     var a = e.target.closest ? e.target.closest('a[href^="#"]') : null;
     if (!a) return;
     var id = a.getAttribute('href').slice(1);
@@ -954,7 +953,7 @@
   var lastScrollAt = 0;
   var held = false;
   var settledAt = -1;
-  window.addEventListener(
+  listen(window, 
     'scroll',
     function () {
       var y = window.scrollY;
@@ -965,12 +964,12 @@
     { passive: true }
   );
   function interrupt() { tween = null; }
-  ['wheel', 'keydown'].forEach(function (ev) { window.addEventListener(ev, interrupt, { passive: true }); });
+  ['wheel', 'keydown'].forEach(function (ev) { listen(window, ev, interrupt, { passive: true }); });
   ['touchstart', 'mousedown'].forEach(function (ev) {
-    window.addEventListener(ev, function () { tween = null; held = true; }, { passive: true });
+    listen(window, ev, function () { tween = null; held = true; }, { passive: true });
   });
   ['touchend', 'touchcancel', 'mouseup'].forEach(function (ev) {
-    window.addEventListener(ev, function () { held = false; lastScrollAt = performance.now(); }, { passive: true });
+    listen(window, ev, function () { held = false; lastScrollAt = performance.now(); }, { passive: true });
   });
 
   function settle(now) {
@@ -999,7 +998,7 @@
     }
   }
 
-  window.addEventListener('resize', function () {
+  listen(window, 'resize', function () {
     W = window.innerWidth;
     H = window.innerHeight;
     lastCam = null;
@@ -1164,15 +1163,15 @@
     plansFx(cur);
     navFx(pos, cur);
     settle(now);
-    requestAnimationFrame(frame);
+    if (!stopped) rafId = requestAnimationFrame(frame);
   }
 
   layout();
   renderCards();
-  setInterval(function () {
+  every(function () {
     if (!document.hidden) renderCards();
   }, 1000);
-  requestAnimationFrame(frame);
+  rafId = requestAnimationFrame(frame);
 
   function boot() {
     layout();
@@ -1181,9 +1180,46 @@
       window.scrollTo(0, y);
       cur = y;
     }
-    startGlobe();
+    loadGlobe();
+  }
+
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+  function loadCss(href) {
+    if (document.querySelector('link[href="' + href + '"]')) return;
+    var l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = href;
+    document.head.appendChild(l);
+  }
+  function loadGlobe() {
+    var base = (hooks && hooks.globeBase) || 'globe/';
+    loadCss(base + 'vendor/maplibre-gl.css');
+    loadCss(base + 'globe.css');
+    (window.maplibregl ? Promise.resolve() : loadScript(base + 'vendor/maplibre-gl.js'))
+      .then(function () { return window.PlaneGlobeEarth ? null : loadScript(base + 'earth.js'); })
+      .then(function () { return window.PlaneGlobe ? null : loadScript(base + 'globe.js'); })
+      .then(function () { if (!stopped) startGlobe(); })
+      .catch(function (err) { if (window.console) console.warn('[globe] failed to load', err); });
   }
   // The globe comes in after first paint so the headline is never waiting.
   if (document.readyState === 'complete') boot();
-  else window.addEventListener('load', boot);
-})();
+  else listen(window, 'load', boot);
+
+  return function destroy() {
+    stopped = true;
+    cancelAnimationFrame(rafId);
+    offs.forEach(function (off) { off(); });
+    timers.forEach(function (id) { clearInterval(id); });
+    if (globe && globe.destroy) {
+      try { globe.destroy(); } catch (err) { /* already gone */ }
+    }
+  };
+}
