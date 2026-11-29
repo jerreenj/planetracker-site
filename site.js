@@ -1,10 +1,11 @@
 /*
  * Planetracker landing page.
  *
- * The background is the app's own globe engine (globe/globe.js). The page
- * scrolls; the camera follows: each section names a camera ("data-cam") and
- * the view is interpolated between them as you scroll, with a pull-back on
- * long jumps, so moving down the page is one continuous flight.
+ * The background is the app's own globe engine (globe/globe.js). The story
+ * is one pinned stage: the scroll position (smoothed) drives the camera and
+ * every panel from one timeline (HOLDS), so scrolling down is one continuous,
+ * reversible flight: each scene holds while you read, then the camera flies
+ * to the next while the panels hand over.
  *
  * Aircraft here are SIMULATED (great-circle flights between real airports),
  * so the page works anywhere without a backend; the footer says so.
@@ -421,7 +422,7 @@
   var t0 = performance.now();
 
   function startGlobe() {
-    if (!window.PlaneGlobe || !window.maplibregl) return;
+    if (globe || !window.PlaneGlobe || !window.maplibregl) return;
     globe = window.PlaneGlobe.create(el, {
       spin: false,
       center: [heroBase, 18],
@@ -457,6 +458,29 @@
   }
 
   // ---------------------------------------------------------------------
+  // The timeline, in viewport heights of scroll. Each scene holds still
+  // between a and b; between scenes the camera flies and the panels hand
+  // over (the old one leaves before the new one arrives).
+  // ---------------------------------------------------------------------
+
+  var HOLDS = [
+    { name: 'hero', a: 0, b: 0.22 },
+    { name: 'route', a: 1.05, b: 1.85 },
+    { name: 'airport', a: 2.55, b: 3.35 },
+    { name: 'alerts', a: 4.05, b: 4.85 },
+    { name: 'sky', a: 5.55, b: 6.35 },
+    { name: 'demo', a: 7.05, b: 8.55 },
+  ];
+  var STORY_END = 9.0; // the stage unpins here and the plans scroll in
+  var ENTER = 0.4;
+  var EXIT = 0.3;
+  var HOLD = {};
+  HOLDS.forEach(function (h) { HOLD[h.name] = h; });
+  var CAMS = HOLDS.concat([{ name: 'plans', a: STORY_END + 0.9, b: 1e9 }]);
+
+  function modeOf(w, h) { return h <= 540 && w > h ? 'land' : w < 821 ? 'mobile' : 'desk'; }
+
+  // ---------------------------------------------------------------------
   // Cameras
   // ---------------------------------------------------------------------
 
@@ -464,36 +488,51 @@
     return Math.log2((diameter * Math.PI * Math.cos((lat || 0) * D2R)) / 512);
   }
 
+  // North stays (nearly) up in every scene, so the flights between them
+  // never spin the world around.
   function camera(name, w, h, now) {
-    var mobile = w < 820;
+    var mode = modeOf(w, h);
     var spinLon = heroBase + (reduce ? 0 : ((now - t0) / 1000) * 2.4);
-    var side = mobile
-      ? { top: h * 0.26, bottom: h * 0.44, left: 0, right: 0 }
-      : { top: 80, bottom: 60, left: Math.min(520, w * 0.44), right: 40 };
+    var side =
+      mode === 'mobile'
+        ? { top: h * 0.27, bottom: h * 0.44, left: 0, right: 0 }
+        : mode === 'land'
+          ? { top: 48, bottom: 8, left: 292, right: 332 }
+          : { top: 88, bottom: 40, left: w > 1100 ? 500 : 440, right: w >= 1024 ? 200 : 40 };
     switch (name) {
       case 'hero': {
-        var pad = mobile ? { top: 40, bottom: h * 0.5, left: 0, right: 0 } : { top: 0, bottom: 0, left: Math.min(w * 0.48, 760), right: 0 };
-        var d = mobile ? Math.min(w * 1.04, (h - pad.bottom) * 1.02) : Math.min((w - pad.left) * 0.86, h * 0.88);
+        var pad;
+        var d;
+        if (mode === 'mobile') {
+          pad = { top: 40, bottom: h * 0.5, left: 0, right: 0 };
+          d = Math.min(w * 1.04, (h - pad.bottom) * 1.02);
+        } else if (mode === 'land') {
+          pad = { top: 0, bottom: 0, left: w * 0.5, right: 0 };
+          d = Math.min(w * 0.5, h) * 0.92;
+        } else {
+          pad = { top: 0, bottom: 0, left: Math.min(w * 0.48, 760), right: 0 };
+          d = Math.min((w - pad.left) * 0.86, h * 0.88);
+        }
         return { lon: spinLon, lat: 18, zoom: orbitZoom(d, 18), pitch: 0, bearing: 0, pad: pad, veil: 0 };
       }
       case 'route': {
         var mid = slerp(STAR.A, STAR.B, 0.52);
         var chord = Math.sin(angle(STAR.A, STAR.B) / 2);
-        var room = Math.min(w - side.left - side.right, h - side.top - side.bottom) * (mobile ? 1.0 : 0.92);
+        var room = Math.min(w - side.left - side.right, h - side.top - side.bottom) * (mode === 'desk' ? 0.92 : 1);
         var z = Math.log2((room * Math.PI * Math.cos(mid[1] * D2R)) / (512 * chord));
-        return { lon: mid[0], lat: mid[1], zoom: z, pitch: 24, bearing: -6, pad: side, veil: 0 };
+        return { lon: mid[0], lat: mid[1], zoom: z, pitch: 24, bearing: -4, pad: side, veil: 0 };
       }
       case 'airport':
-        return { lon: -73.83, lat: 40.6, zoom: mobile ? 8.3 : 8.9, pitch: 60, bearing: -26, pad: side, veil: 0 };
+        return { lon: -73.82, lat: 40.6, zoom: mode === 'desk' ? 8.9 : 8.2, pitch: 58, bearing: -16, pad: side, veil: 0 };
       case 'alerts': {
         var st = stateOf(CLIMB, ((now - simT) / 3600000) * stateOf(CLIMB).gs * 1.852);
-        return { lon: st.lon, lat: st.lat, zoom: mobile ? 8.4 : 8.9, pitch: 62, bearing: st.trk - 34, pad: side, veil: 0 };
+        return { lon: st.lon, lat: st.lat, zoom: mode === 'desk' ? 8.9 : 8.3, pitch: 60, bearing: -12, pad: side, veil: 0 };
       }
       case 'sky':
-        return { lon: 8, lat: 46, zoom: mobile ? 3.1 : 3.85, pitch: 42, bearing: -10, pad: side, veil: 0 };
-      case 'demo':
-      case 'plans': {
-        var dd = mobile ? w * 1.15 : Math.min(w, h) * 0.95;
+        return { lon: 8, lat: 46, zoom: mode === 'desk' ? 3.85 : 3.1, pitch: 42, bearing: -8, pad: side, veil: 0 };
+      default: {
+        // 'demo' and 'plans': back out to orbit, dimmed behind the content.
+        var dd = mode === 'mobile' ? w * 1.15 : Math.min(w, h) * 0.95;
         return {
           lon: spinLon - 24,
           lat: 12,
@@ -504,114 +543,240 @@
           veil: name === 'demo' ? 0.42 : 0.62,
         };
       }
-      default:
-        return null;
     }
   }
 
-  var scenes = [];
-  function measure() {
-    var vh = window.innerHeight;
-    scenes = Array.prototype.map.call(document.querySelectorAll('[data-cam]'), function (s) {
-      var r = s.getBoundingClientRect();
-      var top = r.top + window.scrollY;
-      var y = s.dataset.cam === 'hero' ? 0 : s.dataset.cam === 'demo' ? top + vh * 0.5 : top + r.height / 2 - vh / 2;
-      return { name: s.dataset.cam, y: y };
-    });
+  // The zoom at which an arc of `ang` radians fits comfortably on screen.
+  function fitZoom(ang, lat, w, h) {
+    var c = Math.max(1e-3, Math.sin(ang / 2));
+    return Math.log2((0.6 * Math.min(w, h) * Math.PI * Math.cos(lat * D2R)) / (512 * c));
   }
+  function sstep5(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
 
-  function blend(a, b, t) {
-    var ang = angle([a.lon, a.lat], [b.lon, b.lat]) * R2D;
-    var dip = clamp(ang / 55, 0, 1.5) * Math.sin(Math.PI * t);
+  // A flight between two cameras: on long jumps, pull back until both ends
+  // fit, travel along the great circle while high, then descend. Short hops
+  // just glide.
+  function blend(A, B, t, w, h) {
+    var ang = angle([A.lon, A.lat], [B.lon, B.lat]);
+    var mid = fitZoom(ang, (A.lat + B.lat) / 2, w, h);
+    var dz = Math.max(0, lerp(A.zoom, B.zoom, 0.5) - mid);
+    var k = clamp(dz / 2.5, 0, 1);
+    var bump = Math.pow(Math.sin(Math.PI * t), 0.8);
+    var tp = lerp(t, smooth(clamp((t - 0.2) / 0.6, 0, 1)), k);
+    var p = slerp([A.lon, A.lat], [B.lon, B.lat], tp);
     return {
-      lon: lerpAngle(a.lon, b.lon, t),
-      lat: lerp(a.lat, b.lat, t),
-      zoom: Math.max(0.7, lerp(a.zoom, b.zoom, t) - dip),
-      pitch: lerp(a.pitch, b.pitch, t) * (1 - Math.min(1, dip * 0.6)),
-      bearing: lerpAngle(a.bearing, b.bearing, t),
+      lon: p[0],
+      lat: p[1],
+      zoom: Math.max(0.6, lerp(A.zoom, B.zoom, t) - dz * bump),
+      pitch: lerp(A.pitch, B.pitch, t) * (1 - 0.9 * k * bump),
+      bearing: lerpAngle(A.bearing, B.bearing, t),
       pad: {
-        top: lerp(a.pad.top, b.pad.top, t),
-        bottom: lerp(a.pad.bottom, b.pad.bottom, t),
-        left: lerp(a.pad.left, b.pad.left, t),
-        right: lerp(a.pad.right, b.pad.right, t),
+        top: lerp(A.pad.top, B.pad.top, t),
+        bottom: lerp(A.pad.bottom, B.pad.bottom, t),
+        left: lerp(A.pad.left, B.pad.left, t),
+        right: lerp(A.pad.right, B.pad.right, t),
       },
-      veil: lerp(a.veil, b.veil, t),
+      veil: lerp(A.veil, B.veil, t),
     };
   }
 
-  var cur = window.scrollY;
+  function camAt(pos, w, h, now) {
+    for (var i = 0; i < CAMS.length; i++) {
+      var c = CAMS[i];
+      if (pos > c.b && i < CAMS.length - 1) continue;
+      if (pos >= c.a || i === 0) return { cam: camera(c.name, w, h, now), name: c.name };
+      var p = CAMS[i - 1];
+      var f = clamp((pos - p.b) / (c.a - p.b), 0, 1);
+      var tt = reduce ? (f < 0.5 ? 0 : 1) : sstep5(f);
+      return { cam: blend(camera(p.name, w, h, now), camera(c.name, w, h, now), tt, w, h), name: tt < 0.5 ? p.name : c.name };
+    }
+    return null;
+  }
+
   var lastCam = null;
-
-  function updateCamera(now, w, h) {
-    if (!scenes.length) return;
-    var y = cur;
-    var i = 0;
-    while (i < scenes.length - 1 && y >= scenes[i + 1].y) i++;
-    var a = scenes[i];
-    var b = scenes[Math.min(i + 1, scenes.length - 1)];
-    var t = b === a ? 0 : clamp((y - a.y) / (b.y - a.y), 0, 1);
-    // Rest on each scene while its text is in view; fly in between.
-    var tt = smooth(clamp((t - 0.16) / 0.68, 0, 1));
-    var cam = blend(camera(a.name, w, h, now), camera(b.name, w, h, now), tt);
-
+  function updateCamera(now, pos) {
+    var r = camAt(pos, W, H, now);
+    if (!r) return;
+    var cam = r.cam;
     if (readyAt && !reduce) {
       var k = easeOut(clamp((now - readyAt) / 3200, 0, 1));
       cam.zoom -= (1 - k) * 1.4;
       cam.lon -= (1 - k) * 40;
     }
     veil.style.opacity = cam.veil.toFixed(3);
-    choose(tt < 0.5 ? a.name : b.name);
-
-    if (map) {
-      var c = lastCam;
-      if (
-        !c ||
-        Math.abs(c.lon - cam.lon) > 1e-4 ||
-        Math.abs(c.lat - cam.lat) > 1e-4 ||
-        Math.abs(c.zoom - cam.zoom) > 1e-4 ||
-        Math.abs(c.pitch - cam.pitch) > 0.01 ||
-        Math.abs(c.bearing - cam.bearing) > 0.01 ||
-        Math.abs(c.pad.left - cam.pad.left) > 0.5 ||
-        Math.abs(c.pad.bottom - cam.pad.bottom) > 0.5
-      ) {
-        try {
-          map.jumpTo({ center: [wrap(cam.lon), clamp(cam.lat, -80, 80)], zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing, padding: cam.pad });
-        } catch (err) {
-          /* the map may be mid-rebuild after a lost context */
-        }
-        lastCam = cam;
-      }
+    choose(r.name);
+    if (!map) return;
+    var c = lastCam;
+    if (
+      c &&
+      Math.abs(c.lon - cam.lon) < 1e-5 &&
+      Math.abs(c.lat - cam.lat) < 1e-5 &&
+      Math.abs(c.zoom - cam.zoom) < 1e-4 &&
+      Math.abs(c.pitch - cam.pitch) < 0.01 &&
+      Math.abs(c.bearing - cam.bearing) < 0.01 &&
+      Math.abs(c.pad.left - cam.pad.left) < 0.5 &&
+      Math.abs(c.pad.bottom - cam.pad.bottom) < 0.5
+    ) {
+      return;
     }
+    try {
+      map.jumpTo({ center: [wrap(cam.lon), clamp(cam.lat, -80, 80)], zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing, padding: cam.pad });
+    } catch (err) {
+      /* the map may be mid-rebuild after a lost context */
+    }
+    lastCam = cam;
   }
 
   // ---------------------------------------------------------------------
-  // Page effects: reveals, parallax, the 3D phone, tilt
+  // Panels
   // ---------------------------------------------------------------------
 
-  var io = new IntersectionObserver(
-    function (entries) {
-      entries.forEach(function (e) {
-        if (e.isIntersecting) {
-          e.target.classList.add('in');
-          if (e.target.classList.contains('toast')) e.target.classList.add('ping');
-        }
-      });
-    },
-    { threshold: 0.2, rootMargin: '0px 0px -8% 0px' }
-  );
-  document.querySelectorAll('.reveal').forEach(function (n) { io.observe(n); });
+  var MOVE = reduce ? 0 : 1; // reduced motion: fades only
 
-  var hero = document.querySelector('[data-hero]');
+  function easeIn(t) { return t * t * t; }
+  function r1(v) { return Math.round(v * 10) / 10; }
+
+  function words(node) {
+    if (!node) return [];
+    var list = node.textContent.trim().split(/\s+/);
+    node.textContent = '';
+    return list.map(function (t, i) {
+      var s = document.createElement('span');
+      s.className = 'wd';
+      s.textContent = t;
+      node.appendChild(s);
+      if (i < list.length - 1) node.appendChild(document.createTextNode(' '));
+      return s;
+    });
+  }
+
+  // Writes only what changed.
+  function put(node, tf, op, blur) {
+    if (tf !== null && node._tf !== tf) {
+      node.style.transform = tf;
+      node._tf = tf;
+    }
+    var o = op.toFixed(3);
+    if (node._op !== o) {
+      node.style.opacity = o;
+      node._op = o;
+    }
+    if (blur !== undefined) {
+      var b = blur * MOVE > 0.3 ? 'blur(' + (blur * MOVE).toFixed(1) + 'px)' : 'none';
+      if (node._bl !== b) {
+        node.style.filter = b;
+        node._bl = b;
+      }
+    }
+  }
+  function flag(P, cls, on) {
+    if (P[cls] === on) return;
+    P[cls] = on;
+    P.el.classList.toggle(cls, on);
+  }
+
+  var panels = {};
+  Array.prototype.forEach.call(document.querySelectorAll('[data-panel]'), function (node) {
+    var demo = node.querySelector('.ch-demo');
+    panels[node.dataset.panel] = {
+      el: node,
+      copy: node.querySelector('.ch-copy, .app-copy'),
+      demo: demo,
+      glass: demo ? Array.prototype.slice.call(demo.querySelectorAll('.glass, .emergency')) : [],
+      rise: words(node.querySelector('[data-rise]')),
+      lit: words(node.querySelector('[data-lit]')),
+      show: node.classList.contains('show'),
+      live: node.classList.contains('live'),
+    };
+  });
+
+  function litWords(list, lp) {
+    var n = list.length;
+    for (var j = 0; j < n; j++) {
+      var a = MOVE ? clamp((lp * (n + 4) - j) / 4, 0, 1) : 1;
+      put(list[j], null, 0.18 + 0.82 * a);
+    }
+  }
+
+  // A chapter: copy rises in, its heading word by word, the body lights up
+  // as it lands; the demo follows on a 3D tilt. On the way out the copy
+  // leaves faster than the demo (parallax), and both soften.
+  function chapterFx(P, Hd, pos) {
+    var en = clamp((pos - (Hd.a - ENTER)) / ENTER, 0, 1);
+    var ex = clamp((pos - Hd.b) / EXIT, 0, 1);
+    var on = en > 0 && ex < 1;
+    flag(P, 'show', on);
+    if (!on) return;
+    flag(P, 'live', en > 0.75 && ex < 0.35);
+
+    var ce = easeOut(en);
+    var cx = easeIn(ex);
+    put(P.copy, 'translate3d(0,' + r1(((1 - ce) * 64 - cx * 120) * MOVE) + 'px,0)', ce * (1 - cx), (1 - ce) * 10 + cx * 8);
+
+    for (var i = 0; i < P.rise.length; i++) {
+      var k = easeOut(clamp(en * 1.6 - i * 0.12, 0, 1));
+      put(P.rise[i], 'translate3d(0,' + r1((1 - k) * 0.6 * MOVE * 100) / 100 + 'em,0)', MOVE ? k : 1);
+    }
+    litWords(P.lit, clamp((pos - (Hd.a - ENTER * 0.8)) / (ENTER * 0.85), 0, 1));
+
+    if (!P.demo) return;
+    var de = easeOut(clamp((en - 0.22) / 0.78, 0, 1));
+    var dx = easeIn(clamp((ex - 0.08) / 0.92, 0, 1));
+    var tf =
+      'translate3d(0,' + r1(((1 - de) * 160 - dx * 70) * MOVE) + 'px,0) rotateX(' + r1(((1 - de) * 28 - dx * 12) * MOVE) +
+      'deg) scale(' + (1 - ((1 - de) * 0.06 + dx * 0.03) * MOVE).toFixed(4) + ')';
+    if (P.demo._tf !== tf) {
+      P.demo.style.transform = tf;
+      P.demo._tf = tf;
+    }
+    // Opacity goes on each glass piece, never on a wrapper: a translucent
+    // ancestor would stop the frosted backdrop from rendering.
+    for (var g = 0; g < P.glass.length; g++) {
+      var gi = easeOut(clamp((en - 0.22 - g * 0.07) / 0.65, 0, 1));
+      put(P.glass[g], 'translate3d(0,' + r1((1 - gi) * 24 * MOVE) + 'px,0)', gi * (1 - dx), (1 - gi) * 8 + dx * 6);
+    }
+  }
+
+  // Hero: the headline breaks apart upward, each word at its own speed,
+  // while the camera leaves.
+  var heroCopy = document.querySelector('.hero-copy');
+  var heroWords = Array.prototype.slice.call(document.querySelectorAll('.p-hero .w'));
+  var heroSub = document.querySelector('.hero-sub');
   var cue = document.querySelector('.scroll-cue');
-  var depthEls = Array.prototype.slice.call(document.querySelectorAll('[data-depth]'));
-  var showcase = document.getElementById('app');
+  function heroFx(pos) {
+    var P = panels.hero;
+    var x = clamp((pos - HOLD.hero.b) / 0.38, 0, 1);
+    flag(P, 'show', x < 1);
+    flag(P, 'live', x < 0.3);
+    if (cue && cue._gone !== pos > 0.02) {
+      cue._gone = pos > 0.02;
+      cue.classList.toggle('gone', cue._gone);
+    }
+    if (x >= 1) return;
+    var e = easeIn(x);
+    put(heroCopy, 'translate3d(0,' + r1(-x * 40 * MOVE) + 'px,0) scale(' + (1 + x * 0.04 * MOVE).toFixed(4) + ')', 1 - e, x * 12);
+    for (var i = 0; i < heroWords.length; i++) {
+      var tf = 'translate3d(0,' + r1(-x * (16 + i * 22) * MOVE) + 'px,0)';
+      if (heroWords[i]._tf !== tf) {
+        heroWords[i].style.transform = tf;
+        heroWords[i]._tf = tf;
+      }
+    }
+    put(heroSub, 'translate3d(0,' + r1(-x * 90 * MOVE) + 'px,0)', 1 - clamp(x * 1.6, 0, 1));
+  }
+
+  // The app: the phone stands up out of the globe and turns as you scroll;
+  // halfway through, its screen changes from the live sky to a tapped flight.
   var phone = document.querySelector('[data-phone]');
-  var chips = Array.prototype.slice.call(document.querySelectorAll('[data-chip]'));
+  var scr1 = document.querySelector('.screen .s1');
+  var scr2 = document.querySelector('.screen .s2');
+  var chipsA = Array.prototype.slice.call(document.querySelectorAll('.chip[data-set="a"]'));
+  var chipsB = Array.prototype.slice.call(document.querySelectorAll('.chip[data-set="b"]'));
+  var steps = Array.prototype.slice.call(document.querySelectorAll('.steps li'));
   var mx = 0;
   var my = 0;
   var smx = 0;
   var smy = 0;
-
   window.addEventListener(
     'pointermove',
     function (e) {
@@ -621,60 +786,236 @@
     { passive: true }
   );
 
-  function effects(w, h) {
-    var y = cur;
-    // Hero drifts up and fades as the camera leaves.
-    if (hero) {
-      var k = clamp(y / (h * 0.7), 0, 1);
-      hero.style.transform = 'translate3d(0,' + (-y * 0.28).toFixed(1) + 'px,0)';
-      hero.style.opacity = (1 - k * 1.15).toFixed(3);
-      if (cue) cue.classList.toggle('gone', y > 20);
-    }
-    if (reduce) return;
-    // Cards float at their own depth.
-    for (var i = 0; i < depthEls.length; i++) {
-      var n = depthEls[i];
-      var r = n.parentElement.getBoundingClientRect();
-      var off = r.top + r.height / 2 - h / 2;
-      if (r.bottom < -h || r.top > h * 2) continue;
-      var d = parseFloat(n.dataset.depth);
-      n.style.transform = 'translate3d(0,' + (off * d).toFixed(1) + 'px,0)';
-    }
-    // The phone turns to face you as you scroll through the showcase.
-    if (showcase && phone) {
-      var sr = showcase.getBoundingClientRect();
-      if (sr.bottom > 0 && sr.top < h) {
-        var p = clamp(-sr.top / Math.max(1, sr.height - h), 0, 1);
-        var e = easeOut(clamp(p * 1.7, 0, 1));
-        smx += (mx - smx) * 0.08;
-        smy += (my - smy) * 0.08;
-        var ry = lerp(-42, -10, e) + smx * 8 + p * 14;
-        var rx = lerp(22, 4, e) - smy * 6;
-        var tz = lerp(-320, 0, e);
-        var ty = lerp(120, 0, e) - p * 40;
-        phone.style.transform =
-          'translate3d(0,' + ty.toFixed(1) + 'px,' + tz.toFixed(1) + 'px) rotateX(' + rx.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg)';
-        for (var c = 0; c < chips.length; c++) {
-          var z = parseFloat(chips[c].dataset.chip);
-          var ce = easeOut(clamp(p * 2.2 - c * 0.18, 0, 1));
-          chips[c].style.opacity = ce.toFixed(3);
-          chips[c].style.transform =
-            'translate3d(-50%, calc(-50% + ' + ((1 - ce) * 60).toFixed(1) + 'px), ' + (z * ce).toFixed(1) + 'px)';
-        }
-      }
+  function chip(node, k) {
+    var z = parseFloat(node.dataset.z) * k * MOVE;
+    put(node, 'translate3d(-50%,calc(-50% + ' + r1((1 - k) * 40 * MOVE) + 'px),' + r1(z) + 'px)', k);
+  }
+
+  function demoFx(pos) {
+    var P = panels.demo;
+    var Hd = HOLD.demo;
+    chapterFx(P, Hd, pos);
+    if (!P.show) return;
+    var en = clamp((pos - (Hd.a - ENTER)) / ENTER, 0, 1);
+    var q = clamp((pos - Hd.a) / (Hd.b - Hd.a), 0, 1);
+    var pe = easeOut(clamp((en - 0.1) / 0.9, 0, 1));
+    var px = easeIn(clamp((pos - Hd.b) / EXIT, 0, 1)); // leaving: it lifts away before the plans arrive
+    smx += (mx - smx) * 0.08;
+    smy += (my - smy) * 0.08;
+    var ty = ((1 - pe) * VH * 0.6 - px * VH * 0.22) * MOVE;
+    var rx = ((1 - pe) * 50 + 6 - q * 4 - smy * 4 - px * 18) * MOVE;
+    var ry = (lerp(-24, 16, smooth(q)) + smx * 6) * MOVE;
+    var s = 1 - (1 - pe) * 0.14 * MOVE;
+    put(
+      phone,
+      'translate3d(0,' + r1(ty) + 'px,0) rotateX(' + r1(rx) + 'deg) rotateY(' + r1(ry) + 'deg) scale(' + s.toFixed(4) + ')',
+      (MOVE ? clamp(pe * 1.4, 0, 1) : en) * (1 - px)
+    );
+    var sw = smooth(clamp((q - 0.42) / 0.16, 0, 1));
+    put(scr1, 'scale(' + (1 + 0.06 * sw * MOVE).toFixed(4) + ')', 1);
+    put(scr2, 'scale(' + (1.06 - 0.06 * sw * MOVE).toFixed(4) + ')', sw);
+    var outA = 1 - smooth(clamp((q - 0.3) / 0.12, 0, 1));
+    for (var a = 0; a < chipsA.length; a++) chip(chipsA[a], easeOut(clamp(pe * 1.6 - 0.5 - a * 0.25, 0, 1)) * outA);
+    for (var b = 0; b < chipsB.length; b++) chip(chipsB[b], easeOut(clamp((q - 0.56) / 0.12 - b * 0.4, 0, 1)) * (1 - clamp(px * 1.6, 0, 1)));
+    var second = q >= 0.5;
+    if (steps.length && steps[1]._on !== second) {
+      steps[1]._on = second;
+      steps[0].classList.toggle('on', !second);
+      steps[1].classList.toggle('on', second);
     }
   }
 
-  // Plans tilt toward the pointer.
-  document.querySelectorAll('[data-tilt]').forEach(function (card) {
-    if (reduce) return;
-    card.addEventListener('pointermove', function (e) {
-      var r = card.getBoundingClientRect();
-      var x = (e.clientX - r.left) / r.width - 0.5;
-      var yy = (e.clientY - r.top) / r.height - 0.5;
-      card.style.transform = 'rotateX(' + (-yy * 7).toFixed(2) + 'deg) rotateY(' + (x * 9).toFixed(2) + 'deg) translateZ(8px)';
-    });
-    card.addEventListener('pointerleave', function () { card.style.transform = ''; });
+  // Plans rise into place as they scroll up, on a slight tilt.
+  var plansSec = document.getElementById('plans');
+  var plansHead = plansSec.querySelector('.plans-head');
+  var plansLit = words(plansHead.querySelector('[data-lit]'));
+  var planWraps = Array.prototype.slice.call(document.querySelectorAll('.plan-wrap'));
+  var planCards = planWraps.map(function (w) { return w.querySelector('.plan'); });
+  var foot = document.querySelector('.foot');
+  var M = { plans: 0, head: 0, cards: [], foot: 0, max: 1 };
+
+  function plansFx(y) {
+    if (y + VH < M.head - 40) return;
+    litWords(plansLit, clamp((y + VH - M.head) / (VH * 0.5), 0, 1));
+    for (var i = 0; i < planWraps.length; i++) {
+      var p = clamp((y + VH - M.cards[i]) / (VH * 0.55) - i * 0.08, 0, 1);
+      var e = easeOut(p);
+      var tf = 'translate3d(0,' + r1((1 - e) * 90 * MOVE) + 'px,0) rotateX(' + r1((1 - e) * 16 * MOVE) + 'deg)';
+      if (planWraps[i]._tf !== tf) {
+        planWraps[i].style.transform = tf;
+        planWraps[i]._tf = tf;
+      }
+      put(planCards[i], null, e, (1 - e) * 6);
+    }
+  }
+
+  // Rail (desktop) and progress line (phones).
+  var rail = document.querySelector('.rail');
+  var railLinks = Array.prototype.slice.call(rail.querySelectorAll('a'));
+  var bar = document.querySelector('.progress i');
+  var railOn = null;
+  var railName = null;
+  function navFx(pos, y) {
+    var on = pos > 0.55 && y + VH * 0.85 < M.foot;
+    if (on !== railOn) {
+      railOn = on;
+      rail.classList.toggle('on', on);
+    }
+    var name = 'route';
+    if (y >= M.plans - VH * 0.4) name = 'plans';
+    else for (var i = 1; i < HOLDS.length; i++) if (pos >= HOLDS[i].a - ENTER * 0.5) name = HOLDS[i].name;
+    if (name !== railName) {
+      railName = name;
+      railLinks.forEach(function (l) {
+        var hit = l.dataset.go === name;
+        l.classList.toggle('on', hit);
+        if (hit) l.setAttribute('aria-current', 'step');
+        else l.removeAttribute('aria-current');
+      });
+    }
+    var tf = 'scaleX(' + clamp(y / M.max, 0, 1).toFixed(4) + ')';
+    if (bar._tf !== tf) {
+      bar.style.transform = tf;
+      bar._tf = tf;
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Scrolling: smoothed, with jumps and a gentle settle so you never come
+  // to rest halfway through a flight.
+  // ---------------------------------------------------------------------
+
+  var story = document.getElementById('story');
+  var anchors = Array.prototype.slice.call(document.querySelectorAll('.anchor'));
+  var W = window.innerWidth;
+  var H = window.innerHeight;
+  var VH = H; // the timeline's unit; ignores the phone address bar coming and going
+  var VW = W;
+
+  function absTop(node) {
+    var t = 0;
+    while (node) {
+      t += node.offsetTop;
+      node = node.offsetParent;
+    }
+    return t;
+  }
+
+  function targetFor(name) {
+    if (name === 'plans') return M.plans;
+    var Hd = HOLD[name];
+    if (!Hd || name === 'hero') return 0;
+    return (Hd.a + (name === 'demo' ? 0.1 : 0.25)) * VH;
+  }
+
+  function layout() {
+    story.style.height = Math.round((STORY_END + 1) * VH) + 'px';
+    M.plans = absTop(plansSec);
+    M.head = absTop(plansHead);
+    M.cards = planWraps.map(absTop);
+    M.foot = absTop(foot);
+    M.max = Math.max(1, document.documentElement.scrollHeight - H);
+    anchors.forEach(function (a) { a.style.top = Math.round(targetFor(a.dataset.at)) + 'px'; });
+  }
+
+  var tween = null;
+  function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function goTo(y) {
+    y = clamp(y, 0, M.max);
+    if (reduce) {
+      window.scrollTo(0, y);
+      return;
+    }
+    var d = Math.abs(y - window.scrollY) / VH;
+    tween = { from: window.scrollY, to: y, t0: performance.now(), dur: clamp(520 + d * 260, 600, 2600) };
+  }
+
+  function idTarget(id) {
+    if (id === 'top' || id === '') return 0;
+    if (id === 'plans') return M.plans;
+    var an = document.getElementById(id);
+    if (an && an.classList.contains('anchor')) return targetFor(an.dataset.at);
+    return null;
+  }
+
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('a[href^="#"]') : null;
+    if (!a) return;
+    var id = a.getAttribute('href').slice(1);
+    var y = idTarget(id);
+    if (y === null) return;
+    e.preventDefault();
+    goTo(y);
+    if (history.replaceState) history.replaceState(null, '', id === 'top' ? location.pathname : '#' + id);
+  });
+
+  var lastY = window.scrollY;
+  var dir = 1;
+  var lastScrollAt = 0;
+  var held = false;
+  var settledAt = -1;
+  window.addEventListener(
+    'scroll',
+    function () {
+      var y = window.scrollY;
+      if (y !== lastY) dir = y > lastY ? 1 : -1;
+      lastY = y;
+      lastScrollAt = performance.now();
+    },
+    { passive: true }
+  );
+  function interrupt() { tween = null; }
+  ['wheel', 'keydown'].forEach(function (ev) { window.addEventListener(ev, interrupt, { passive: true }); });
+  ['touchstart', 'mousedown'].forEach(function (ev) {
+    window.addEventListener(ev, function () { tween = null; held = true; }, { passive: true });
+  });
+  ['touchend', 'touchcancel', 'mouseup'].forEach(function (ev) {
+    window.addEventListener(ev, function () { held = false; lastScrollAt = performance.now(); }, { passive: true });
+  });
+
+  function settle(now) {
+    if (reduce || tween || held || now - lastScrollAt < 260) return;
+    var y = window.scrollY;
+    if (y === settledAt) return;
+    settledAt = y;
+    var pos = y / VH;
+    if (y >= M.plans) return;
+    for (var i = 0; i < HOLDS.length - 1; i++) {
+      var A = HOLDS[i];
+      var B = HOLDS[i + 1];
+      if (pos > A.b && pos < B.a) {
+        var f = (pos - A.b) / (B.a - A.b);
+        var fwd = dir > 0 ? f > 0.03 : f > 0.97; // finish the flight you started
+        goTo((fwd ? B.a + 0.12 : Math.max(0, A.b - 0.02)) * VH);
+        return;
+      }
+    }
+    // After the app scene: on to the plans, or back to the phone.
+    var last = HOLDS[HOLDS.length - 1];
+    var plansAt = M.plans / VH;
+    if (pos > last.b && pos < plansAt) {
+      var g = (pos - last.b) / (plansAt - last.b);
+      goTo((dir > 0 ? g > 0.03 : g > 0.97) ? M.plans : (last.b - 0.02) * VH);
+    }
+  }
+
+  window.addEventListener('resize', function () {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    lastCam = null;
+    if (W === VW && Math.abs(H - VH) < 150) {
+      M.max = Math.max(1, document.documentElement.scrollHeight - H);
+      return;
+    }
+    // A real resize or a rotation: keep the reader in the same scene.
+    var pos = window.scrollY / VH;
+    VW = W;
+    VH = H;
+    layout();
+    if (pos < STORY_END) {
+      window.scrollTo(0, pos * VH);
+      cur = pos * VH;
+    }
   });
 
   // ---------------------------------------------------------------------
@@ -684,8 +1025,7 @@
   function $(id) { return document.getElementById(id); }
   function eta(st) {
     var gs = Math.max(st.gs, 140);
-    var m = Math.round((st.left / (gs * 1.852)) * 60);
-    return m;
+    return Math.round((st.left / (gs * 1.852)) * 60);
   }
   function etaText(m) { return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min'; }
 
@@ -694,11 +1034,15 @@
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
+  function boardRows() {
+    var mode = modeOf(W, H);
+    return mode === 'land' ? 2 : mode === 'desk' && H > 820 ? 5 : 3;
+  }
+
   function renderCards() {
     var nowT = performance.now();
     var aheadKm = function (f) { return ((nowT - simT) / 3600000) * stateOf(f).gs * 1.852; };
 
-    // Flight card
     var st = stateOf(STAR, aheadKm(STAR));
     var p = 1 - st.left / STAR.D;
     $('fc-fill').style.width = (p * 100).toFixed(2) + '%';
@@ -708,7 +1052,6 @@
     $('fc-gs').textContent = Math.round(st.gs) + ' kt';
     $('fc-trk').textContent = Math.round(st.trk) + '°';
 
-    // Airport board
     var arr = [];
     var dep = [];
     for (var i = 0; i < flights.length; i++) {
@@ -724,16 +1067,17 @@
     dep.sort(function (a, b) { return a.f.s - b.f.s; });
     $('bd-arr-n').textContent = arr.length;
     $('bd-dep-n').textContent = dep.length;
-    var rows = (tab === 'arr' ? arr : dep).slice(0, window.innerWidth < 820 ? 3 : 5).map(function (r) {
+    var rows = (tab === 'arr' ? arr : dep).slice(0, boardRows()).map(function (r) {
       var place = tab === 'arr' ? 'from ' + r.f.org.city : r.f.dst ? 'to ' + r.f.dst.city : 'departed';
       var right = tab === 'arr' ? (r.m <= 1 ? '<span class="eta now">Landing</span>' : '<span class="eta">' + etaText(r.m) + '</span>') : '<span class="eta">' + fmt(r.st.alt) + ' ft</span>';
       return '<li data-k="' + r.f.hex + '">' + PLANE_SVG + '<div><b>' + esc(r.f.cs) + '</b><small>' + esc(place) + ' · ' + r.f.type + '</small></div>' + right + '</li>';
     });
     var box = $('bd-rows');
     var keys = rows.join('');
-    if (box.getAttribute('data-sig') !== tab + arr.length + dep.length + (rows[0] || '').slice(0, 30)) {
+    var sig = tab + arr.length + dep.length + rows.length + (rows[0] || '').slice(0, 30);
+    if (box.getAttribute('data-sig') !== sig) {
       box.innerHTML = keys;
-      box.setAttribute('data-sig', tab + arr.length + dep.length + (rows[0] || '').slice(0, 30));
+      box.setAttribute('data-sig', sig);
     } else {
       // Same rows: update the numbers in place without replaying the entrance.
       var lis = box.children;
@@ -744,12 +1088,9 @@
       }
     }
 
-    // Alert
     var cs = stateOf(CLIMB, aheadKm(CLIMB));
     $('al-body').textContent =
-      cs.alt < CLIMB.alt - 200
-        ? 'Climbing through ' + fmt(cs.alt) + ' ft toward New York'
-        : 'Cruising at ' + fmt(cs.alt) + ' ft toward New York';
+      cs.alt < CLIMB.alt - 200 ? 'Climbing through ' + fmt(cs.alt) + ' ft toward New York' : 'Cruising at ' + fmt(cs.alt) + ' ft toward New York';
   }
 
   document.querySelectorAll('.tabs button').forEach(function (b) {
@@ -779,40 +1120,70 @@
     });
   });
 
+  // Plans tilt toward the pointer.
+  document.querySelectorAll('[data-tilt]').forEach(function (card) {
+    if (reduce) return;
+    card.addEventListener('pointermove', function (e) {
+      var r = card.getBoundingClientRect();
+      var x = (e.clientX - r.left) / r.width - 0.5;
+      var yy = (e.clientY - r.top) / r.height - 0.5;
+      card.style.transform = 'rotateX(' + (-yy * 7).toFixed(2) + 'deg) rotateY(' + (x * 9).toFixed(2) + 'deg) translateZ(8px)';
+    });
+    card.addEventListener('pointerleave', function () { card.style.transform = ''; });
+  });
+
   // ---------------------------------------------------------------------
   // Loop
   // ---------------------------------------------------------------------
 
-  var W = window.innerWidth;
-  var H = window.innerHeight;
-  window.addEventListener('resize', function () {
-    W = window.innerWidth;
-    H = window.innerHeight;
-    measure();
-    lastCam = null;
-  });
-  window.addEventListener('load', measure);
+  var cur = window.scrollY;
+  var lastT = performance.now();
 
   function frame(now) {
+    var dt = Math.min(64, now - lastT);
+    lastT = now;
+    if (tween) {
+      var k = clamp((now - tween.t0) / tween.dur, 0, 1);
+      window.scrollTo(0, tween.from + (tween.to - tween.from) * easeInOut(k));
+      if (k >= 1) tween = null;
+    }
     var target = window.scrollY;
-    cur = reduce ? target : cur + (target - cur) * 0.11;
-    if (Math.abs(target - cur) < 0.3) cur = target;
-    updateCamera(now, W, H);
-    effects(W, H);
+    if (reduce) cur = target;
+    else {
+      cur += (target - cur) * (1 - Math.exp((-dt / 1000) * 8));
+      if (Math.abs(target - cur) < 0.25) cur = target;
+    }
+    var pos = cur / VH;
+    updateCamera(now, pos);
+    heroFx(pos);
+    chapterFx(panels.route, HOLD.route, pos);
+    chapterFx(panels.airport, HOLD.airport, pos);
+    chapterFx(panels.alerts, HOLD.alerts, pos);
+    chapterFx(panels.sky, HOLD.sky, pos);
+    demoFx(pos);
+    plansFx(cur);
+    navFx(pos, cur);
+    settle(now);
     requestAnimationFrame(frame);
   }
 
-  measure();
+  layout();
   renderCards();
   setInterval(function () {
     if (!document.hidden) renderCards();
   }, 1000);
+  requestAnimationFrame(frame);
 
-  // The globe comes in after first paint so the headline is never waiting.
   function boot() {
+    layout();
+    var y = idTarget(location.hash.slice(1));
+    if (location.hash && y !== null) {
+      window.scrollTo(0, y);
+      cur = y;
+    }
     startGlobe();
-    requestAnimationFrame(frame);
   }
+  // The globe comes in after first paint so the headline is never waiting.
   if (document.readyState === 'complete') boot();
   else window.addEventListener('load', boot);
 })();
