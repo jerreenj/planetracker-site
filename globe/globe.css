@@ -1,0 +1,118 @@
+/* Planetracker globe — container, deep-space backdrop, map chrome. */
+
+.pg-root {
+  position: relative;
+  /* Own stacking context: MapLibre's controls carry a z-index, and without
+     this they would climb above the Flutter widgets drawn over the globe. */
+  isolation: isolate;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #01030a;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Deep space: a faint galactic wash + procedurally drawn stars (globe.js). */
+.pg-space,
+.pg-stars,
+.pg-map {
+  position: absolute;
+  inset: 0;
+}
+
+.pg-space {
+  background:
+    radial-gradient(120% 80% at 18% 12%, rgba(52, 84, 168, 0.20), rgba(0, 0, 0, 0) 60%),
+    radial-gradient(90% 70% at 88% 92%, rgba(24, 120, 150, 0.14), rgba(0, 0, 0, 0) 62%),
+    radial-gradient(60% 50% at 50% 50%, rgba(18, 40, 92, 0.30), rgba(0, 0, 0, 0) 70%),
+    linear-gradient(180deg, #01030a 0%, #020614 55%, #01030a 100%);
+}
+
+.pg-stars {
+  background-repeat: repeat;
+  opacity: 0.95;
+  will-change: background-position;
+}
+
+.pg-map {
+  background: transparent;
+}
+
+.pg-map .maplibregl-canvas {
+  outline: none;
+}
+
+/* Attribution: required credits, kept quiet. */
+.pg-root .maplibregl-ctrl-attrib {
+  background: rgba(6, 12, 24, 0.62);
+  color: rgba(226, 234, 248, 0.72);
+  font: 500 10px/1.5 -apple-system, 'Segoe UI', Inter, system-ui, sans-serif;
+  border-radius: 12px;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.pg-root .maplibregl-ctrl-attrib a {
+  color: rgba(226, 234, 248, 0.86);
+}
+
+.pg-root .maplibregl-ctrl-attrib.maplibregl-compact {
+  min-height: 22px;
+  margin: 0 0 10px 10px;
+}
+
+.pg-root .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+  opacity: 0.55;
+  background-color: transparent;
+}
+
+.pg-root .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  background-color: transparent;
+}
+
+/* ---- standalone page (iOS web view host / browser dev) ---- */
+html.pg-page,
+html.pg-page body {
+  margin: 0;
+  height: 100%;
+  background: #01030a;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+html.pg-page #globe {
+  position: fixed;
+  inset: 0;
+}
+
+/* Dev-only flight readout shown by host.js when no app is attached. */
+.pg-demo-card {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(8, 14, 26, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  color: #eef3fb;
+  font: 500 13px/1.45 -apple-system, 'Segoe UI', Inter, system-ui, sans-serif;
+  display: none;
+}
+
+.pg-demo-card b {
+  font-size: 17px;
+  letter-spacing: 0.2px;
+}
+
+.pg-demo-card small {
+  color: rgba(226, 234, 248, 0.62);
+}
