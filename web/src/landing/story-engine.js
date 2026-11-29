@@ -440,6 +440,7 @@ export function startStory(hooks) {
     if (globe || !window.PlaneGlobe || !window.maplibregl) return;
     globe = window.PlaneGlobe.create(el, {
       spin: false,
+      maxPixelRatio: 1.5,
       center: [heroBase, 18],
       onEvent: function (e) {
         if (e.t === 'ready') {
@@ -676,13 +677,9 @@ export function startStory(hooks) {
       node.style.opacity = o;
       node._op = o;
     }
-    if (blur !== undefined) {
-      var b = blur * MOVE > 0.3 ? 'blur(' + (blur * MOVE).toFixed(1) + 'px)' : 'none';
-      if (node._bl !== b) {
-        node.style.filter = b;
-        node._bl = b;
-      }
-    }
+    // `blur` is accepted but not drawn: animating filter: blur() every
+    // frame (on top of backdrop-filter glass over a WebGL globe) was the main
+    // source of scroll jank. Opacity and transform stay on the compositor.
   }
   function flag(P, cls, on) {
     if (P[cls] === on) return;
@@ -880,8 +877,8 @@ export function startStory(hooks) {
   }
 
   // ---------------------------------------------------------------------
-  // Scrolling: smoothed, with jumps and a gentle settle so you never come
-  // to rest halfway through a flight.
+  // Scrolling: native and free (no auto-snap), lightly smoothed for the
+  // visuals; nav links glide to their scene.
   // ---------------------------------------------------------------------
 
   var story = document.getElementById('story');
@@ -952,7 +949,6 @@ export function startStory(hooks) {
   var dir = 1;
   var lastScrollAt = 0;
   var held = false;
-  var settledAt = -1;
   listen(window, 
     'scroll',
     function () {
@@ -971,32 +967,6 @@ export function startStory(hooks) {
   ['touchend', 'touchcancel', 'mouseup'].forEach(function (ev) {
     listen(window, ev, function () { held = false; lastScrollAt = performance.now(); }, { passive: true });
   });
-
-  function settle(now) {
-    if (reduce || tween || held || now - lastScrollAt < 260) return;
-    var y = window.scrollY;
-    if (y === settledAt) return;
-    settledAt = y;
-    var pos = y / VH;
-    if (y >= M.plans) return;
-    for (var i = 0; i < HOLDS.length - 1; i++) {
-      var A = HOLDS[i];
-      var B = HOLDS[i + 1];
-      if (pos > A.b && pos < B.a) {
-        var f = (pos - A.b) / (B.a - A.b);
-        var fwd = dir > 0 ? f > 0.03 : f > 0.97; // finish the flight you started
-        goTo((fwd ? B.a + 0.12 : Math.max(0, A.b - 0.02)) * VH);
-        return;
-      }
-    }
-    // After the app scene: on to the plans, or back to the phone.
-    var last = HOLDS[HOLDS.length - 1];
-    var plansAt = M.plans / VH;
-    if (pos > last.b && pos < plansAt) {
-      var g = (pos - last.b) / (plansAt - last.b);
-      goTo((dir > 0 ? g > 0.03 : g > 0.97) ? M.plans : (last.b - 0.02) * VH);
-    }
-  }
 
   listen(window, 'resize', function () {
     W = window.innerWidth;
@@ -1149,8 +1119,8 @@ export function startStory(hooks) {
     var target = window.scrollY;
     if (reduce) cur = target;
     else {
-      cur += (target - cur) * (1 - Math.exp((-dt / 1000) * 8));
-      if (Math.abs(target - cur) < 0.25) cur = target;
+      cur += (target - cur) * (1 - Math.exp((-dt / 1000) * 24));
+      if (Math.abs(target - cur) < 0.5) cur = target;
     }
     var pos = cur / VH;
     updateCamera(now, pos);
@@ -1162,7 +1132,6 @@ export function startStory(hooks) {
     demoFx(pos);
     plansFx(cur);
     navFx(pos, cur);
-    settle(now);
     if (!stopped) rafId = requestAnimationFrame(frame);
   }
 
