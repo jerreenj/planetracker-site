@@ -440,7 +440,9 @@ export function startStory(hooks) {
     if (globe || !window.PlaneGlobe || !window.maplibregl) return;
     globe = window.PlaneGlobe.create(el, {
       spin: false,
-      maxPixelRatio: 1.5,
+      // Full native resolution on every screen (3x phones included).
+      maxPixelRatio: Math.max(1, window.devicePixelRatio || 1),
+      maxCanvasSize: [16384, 16384],
       center: [heroBase, 18],
       onEvent: function (e) {
         if (e.t === 'ready') {
@@ -677,9 +679,19 @@ export function startStory(hooks) {
       node.style.opacity = o;
       node._op = o;
     }
-    // `blur` is accepted but not drawn: animating filter: blur() every
-    // frame (on top of backdrop-filter glass over a WebGL globe) was the main
-    // source of scroll jank. Opacity and transform stay on the compositor.
+    // Blur is drawn only on plain text (the hero). On glass panels a filter
+    // switches off their backdrop frost mid-transition and re-renders the
+    // globe behind them every frame, so they fade and move instead. The blur
+    // is snapped to 0.5 px steps so it re-rasterises a few times per
+    // transition, not on every frame.
+    if (blur !== undefined && node._blur) {
+      var bv = Math.round(blur * MOVE * 2) / 2;
+      var b = bv >= 0.5 ? 'blur(' + bv + 'px)' : 'none';
+      if (node._bl !== b) {
+        node.style.filter = b;
+        node._bl = b;
+      }
+    }
   }
   function flag(P, cls, on) {
     if (P[cls] === on) return;
@@ -752,6 +764,7 @@ export function startStory(hooks) {
   // Hero: the headline breaks apart upward, each word at its own speed,
   // while the camera leaves.
   var heroCopy = document.querySelector('.hero-copy');
+  if (heroCopy) heroCopy._blur = true;
   var heroWords = Array.prototype.slice.call(document.querySelectorAll('.p-hero .w'));
   var heroSub = document.querySelector('.hero-sub');
   var cue = document.querySelector('.scroll-cue');

@@ -1185,6 +1185,9 @@
       // little visible gain, and the web view has a hard, unpublished memory
       // ceiling. Cap the drawing buffer at 2x.
       pixelRatio: Math.min(window.devicePixelRatio || 1, options.maxPixelRatio || 2),
+      // Hosts with room to spare (the website) can raise this; MapLibre
+      // still clamps it to what the GPU's drawing buffer allows.
+      maxCanvasSize: options.maxCanvasSize || [4096, 4096],
       // Keep cached tiles for 3 zoom levels instead of 5.
       maxTileCacheZoomLevels: 3,
     });

@@ -159,7 +159,7 @@ h2 {
 
 /* --- Hero --- */
 .p-hero { display: flex; align-items: center; }
-.hero-copy { max-width: min(640px, 44vw); will-change: transform, opacity; }
+.hero-copy { max-width: min(640px, 44vw); will-change: transform, opacity, filter; }
 .hero h1, .p-hero h1 { perspective: 800px; }
 .p-hero .w { display: inline-block; will-change: transform; }
 .p-hero .wi {
