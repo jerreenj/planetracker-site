@@ -436,6 +436,65 @@ export function startStory(hooks) {
   var heroBase = wrap(subsolarLon() + 34);
   var t0 = performance.now();
 
+  // Warm the browser cache with each scene's imagery while the reader is
+  // still on the hero, so camera flights land on sharp tiles instead of
+  // fetching and uploading them mid-flight.
+  function prefetchScenes() {
+    if (!map || stopped) return;
+    var sources;
+    try {
+      sources = map.getStyle().sources;
+    } catch (err) {
+      return;
+    }
+    var temps = [];
+    Object.keys(sources).forEach(function (k) {
+      var src = sources[k];
+      if (src.type === 'raster' && src.tiles && /^https:/.test(src.tiles[0])) temps.push({ url: src.tiles[0], max: src.maxzoom || 19 });
+    });
+    var urls = [];
+    var seen = {};
+    function tile(t, z, x, y) {
+      var n = Math.pow(2, z);
+      if (y < 0 || y >= n) return;
+      x = ((x % n) + n) % n;
+      var u = t.url.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+      if (!seen[u]) {
+        seen[u] = 1;
+        urls.push(u);
+      }
+    }
+    var now = performance.now();
+    ['route', 'airport', 'alerts', 'sky'].forEach(function (name) {
+      var c = camera(name, W, H, now);
+      temps.forEach(function (t) {
+        for (var dz = 0; dz <= 2; dz++) {
+          var z = Math.min(t.max, Math.max(0, Math.round(c.zoom) - dz));
+          var n = Math.pow(2, z);
+          var cx = ((c.lon + 180) / 360) * n;
+          var lr = (clamp(c.lat, -85, 85) * Math.PI) / 180;
+          var cy = ((1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2) * n;
+          var scale = Math.pow(2, z - c.zoom);
+          var hx = Math.ceil(((W / 256) * scale) / 2) + 1;
+          var hy = Math.ceil(((H / 256) * scale) / 2) + 1 + (c.pitch > 30 ? 2 : 0);
+          for (var x = Math.floor(cx) - hx; x <= Math.floor(cx) + hx; x++) {
+            for (var y = Math.floor(cy) - hy - (c.pitch > 30 ? 2 : 0); y <= Math.floor(cy) + hy; y++) tile(t, z, x, y);
+          }
+        }
+      });
+    });
+    var i = 0;
+    function next() {
+      if (stopped || i >= urls.length) return;
+      var u = urls[i++];
+      fetch(u, { mode: 'cors', credentials: 'same-origin', priority: 'low' })
+        .then(function (r) { return r.blob(); })
+        .catch(function () {})
+        .then(next);
+    }
+    for (var k = 0; k < 4; k++) next();
+  }
+
   function startGlobe() {
     if (globe || !window.PlaneGlobe || !window.maplibregl) return;
     globe = window.PlaneGlobe.create(el, {
@@ -443,10 +502,13 @@ export function startStory(hooks) {
       // Full native resolution on every screen (3x phones included).
       maxPixelRatio: Math.max(1, window.devicePixelRatio || 1),
       maxCanvasSize: [16384, 16384],
+      // Keep every scene's tiles in memory so scrolling back never refetches.
+      maxTileCacheZoomLevels: 6,
       center: [heroBase, 18],
       onEvent: function (e) {
         if (e.t === 'ready') {
           readyAt = performance.now();
+          setTimeout(prefetchScenes, 1500);
           el.classList.add('on');
           advance(performance.now());
           globe.send({ t: 'ac', full: true, list: tuples() });
@@ -973,6 +1035,55 @@ export function startStory(hooks) {
     { passive: true }
   );
   function interrupt() { tween = null; }
+
+  // Momentum for mouse wheels. A wheel moves the page in ~100 px notches, so
+  // every scene was jerked forward a notch at a time. Notches now feed a
+  // target the page glides to (the way trackpads already feel). Trackpads,
+  // touch, keys and the scrollbar stay fully native.
+  var wheelTo = null; // where the glide is heading
+  var wheelAt = 0; // where it is now (float, so it never stalls on rounding)
+  var wheelSet = -1; // the last position we scrolled to
+  var padUntil = 0; // a trackpad was seen recently: leave it native
+  listen(
+    window,
+    'wheel',
+    function (e) {
+      if (reduce || e.ctrlKey || e.defaultPrevented || !e.deltaY) return;
+      var now = performance.now();
+      var pad = e.deltaMode === 0 && (Math.abs(e.deltaY) < 40 || e.deltaX !== 0 || e.deltaY % 1 !== 0);
+      if (pad) padUntil = now + 600;
+      if (pad || now < padUntil) {
+        wheelTo = null;
+        return;
+      }
+      e.preventDefault();
+      tween = null;
+      var d = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? VH : 1);
+      if (wheelTo === null) {
+        wheelAt = window.scrollY;
+        wheelTo = wheelAt;
+      }
+      wheelTo = clamp(wheelTo + d, 0, M.max);
+    },
+    { passive: false }
+  );
+  ['touchstart', 'mousedown', 'keydown'].forEach(function (ev) {
+    listen(window, ev, function () { wheelTo = null; }, { passive: true });
+  });
+
+  function glide(dt) {
+    if (wheelTo === null) return;
+    // Someone else moved the page (scrollbar, find-in-page): let them.
+    if (wheelSet >= 0 && Math.abs(window.scrollY - wheelSet) > 2) {
+      wheelTo = null;
+      return;
+    }
+    wheelAt += (wheelTo - wheelAt) * (1 - Math.exp((-dt / 1000) * 10));
+    if (Math.abs(wheelTo - wheelAt) < 0.3) wheelAt = wheelTo;
+    window.scrollTo(0, wheelAt);
+    wheelSet = window.scrollY;
+    if (wheelAt === wheelTo) wheelTo = null;
+  }
   ['wheel', 'keydown'].forEach(function (ev) { listen(window, ev, interrupt, { passive: true }); });
   ['touchstart', 'mousedown'].forEach(function (ev) {
     listen(window, ev, function () { tween = null; held = true; }, { passive: true });
@@ -1129,12 +1240,11 @@ export function startStory(hooks) {
       window.scrollTo(0, tween.from + (tween.to - tween.from) * easeInOut(k));
       if (k >= 1) tween = null;
     }
-    var target = window.scrollY;
-    if (reduce) cur = target;
-    else {
-      cur += (target - cur) * (1 - Math.exp((-dt / 1000) * 24));
-      if (Math.abs(target - cur) < 0.5) cur = target;
-    }
+    glide(dt);
+    // The scene follows the scroll exactly: wheel input is already eased by
+    // glide(), and trackpads and touch bring their own momentum, so a second
+    // smoothing layer would only add lag.
+    cur = wheelTo !== null ? wheelAt : window.scrollY;
     var pos = cur / VH;
     updateCamera(now, pos);
     heroFx(pos);

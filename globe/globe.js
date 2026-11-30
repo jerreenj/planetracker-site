@@ -1189,7 +1189,7 @@
       // still clamps it to what the GPU's drawing buffer allows.
       maxCanvasSize: options.maxCanvasSize || [4096, 4096],
       // Keep cached tiles for 3 zoom levels instead of 5.
-      maxTileCacheZoomLevels: 3,
+      maxTileCacheZoomLevels: options.maxTileCacheZoomLevels || 3,
     });
     map.addControl(new ML.AttributionControl({ compact: true }), 'bottom-left');
     // Credits stay one tap away (the ⓘ button) instead of lying across the UI.
